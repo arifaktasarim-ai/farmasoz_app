@@ -1,0 +1,343 @@
+// FarmaSöz - Prisma Şeması
+// MVP mimari dokümanındaki veritabanı tasarımının Prisma karşılığı.
+// Faz 1'de sadece User/Auth ile ilgili modeller backend'de kullanılıyor;
+// geri kalanı (verification, posts, vb.) Faz 2+ için önceden tanımlandı,
+// böylece ileride şema değişikliği/migration karmaşası yaşanmayacak.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------- Enum'lar ----------------
+
+enum UserStatus {
+  pending_verification
+  pending_review
+  approved
+  rejected
+  suspended
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+enum VerificationStage {
+  card_uploaded
+  ocr_done
+  email_verified
+  title_checked
+  peer_pending
+  peer_done
+  admin_review
+  approved
+  rejected
+}
+
+enum TitleClassification {
+  allowed
+  restricted
+  needs_review
+}
+
+enum PeerResponse {
+  yes
+  no
+  dont_know
+  pending
+}
+
+enum PostCategory {
+  uretim
+  kaliteQc
+  qa
+  arge
+  ruhsatlandirma
+  farmakovijilans
+  medikal
+  satis
+  pazarlama
+  depoLojistik
+  ik
+  kariyer
+  maasYanHaklar
+  sektorHaberleri
+  mevzuat
+  diger
+}
+
+enum NotificationType {
+  new_comment
+  new_like
+  verification_update
+  peer_verification_request
+  system
+}
+
+// ---------------- Auth / Kullanıcı ----------------
+
+model User {
+  id            String     @id @default(uuid())
+  email         String     @unique
+  passwordHash  String     @map("password_hash")
+  phoneNumber   String?    @map("phone_number")
+  status        UserStatus @default(pending_verification)
+  role          UserRole   @default(user)
+  showCompany   Boolean    @default(false) @map("show_company")
+
+  refreshTokenHash String? @map("refresh_token_hash")
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  profile      UserProfile?
+  verification EmployeeVerification?
+
+  posts    Post[]
+  comments Comment[]
+  likes    Like[]
+  reports  Report[]
+
+  notifications Notification[]
+
+  peerVerificationsGiven PeerVerification[] @relation("PeerVerifier")
+
+  adminAccount AdminUser?
+
+  @@map("users")
+}
+
+model UserProfile {
+  id                 String  @id @default(uuid())
+  userId             String  @unique @map("user_id")
+  displayName        String  @map("display_name")
+  avatarUrl          String? @map("avatar_url")
+  departmentCategory String? @map("department_category")
+  positionCategory   String? @map("position_category")
+  city               String?
+  yearsExperience    Int?    @map("years_experience")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+// ---------------- Firma / Doğrulama (Faz 2'de kullanılacak) ----------------
+
+model Company {
+  id                     String   @id @default(uuid())
+  name                   String
+  verifiedEmployeeCount  Int      @default(0) @map("verified_employee_count")
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  domains       CompanyDomain[]
+  verifications EmployeeVerification[]
+
+  @@map("companies")
+}
+
+model CompanyDomain {
+  id        String  @id @default(uuid())
+  companyId String  @map("company_id")
+  domain    String
+  isActive  Boolean @default(true) @map("is_active")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, domain])
+  @@map("company_domains")
+}
+
+model EmployeeVerification {
+  id                       String               @id @default(uuid())
+  userId                   String               @unique @map("user_id")
+  companyId                String?              @map("company_id")
+  fullNameOcr              String?              @map("full_name_ocr")
+  emailOcr                 String?              @map("email_ocr")
+  positionTitleOcr         String?              @map("position_title_ocr")
+  // Personel kartından hemen sonra, SADECE kamerayla (galeri yok) çekilen
+  // doğrulama fotoğrafı. Peer doğrulama isteklerinde doğrulayıcılara gösterilir.
+  selfiePhotoKey           String?              @map("selfie_photo_key")
+  positionClassification   TitleClassification? @map("position_classification")
+  verificationStage        VerificationStage    @default(card_uploaded) @map("verification_stage")
+  rejectionReason          String?              @map("rejection_reason")
+
+  // E-posta OTP (MVP'de Redis yerine DB'de saklanıyor — bkz. README)
+  otpCodeHash   String?   @map("otp_code_hash")
+  otpExpiresAt  DateTime? @map("otp_expires_at")
+  otpAttempts   Int       @default(0) @map("otp_attempts")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company   Company?              @relation(fields: [companyId], references: [id])
+  documents VerificationDocument[]
+  peerRequests PeerVerification[] @relation("PeerRequestSubject")
+
+  @@map("employee_verifications")
+}
+
+model VerificationDocument {
+  id             String   @id @default(uuid())
+  verificationId String   @map("verification_id")
+  storageKey     String   @map("storage_key")
+  ocrRawResult   Json?    @map("ocr_raw_result")
+  ocrConfidence  Float?   @map("ocr_confidence")
+  uploadedAt     DateTime @default(now()) @map("uploaded_at")
+
+  verification EmployeeVerification @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+
+  @@map("verification_documents")
+}
+
+model JobTitle {
+  id             String               @id @default(uuid())
+  titleText      String               @map("title_text")
+  language       String               @default("tr")
+  classification TitleClassification
+  isActive       Boolean              @default(true) @map("is_active")
+
+  @@map("job_titles")
+}
+
+model PeerVerification {
+  id             String       @id @default(uuid())
+  verificationId String       @map("verification_id")
+  verifierUserId String       @map("verifier_user_id")
+  response       PeerResponse @default(pending)
+  respondedAt    DateTime?    @map("responded_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  verification EmployeeVerification @relation("PeerRequestSubject", fields: [verificationId], references: [id], onDelete: Cascade)
+  verifier     User                 @relation("PeerVerifier", fields: [verifierUserId], references: [id], onDelete: Cascade)
+
+  @@map("peer_verifications")
+}
+
+// ---------------- İçerik (Faz 2+'da kullanılacak) ----------------
+
+model Post {
+  id           String       @id @default(uuid())
+  userId       String       @map("user_id")
+  category     PostCategory
+  content      String
+  mediaUrl     String?      @map("media_url")
+  isNews       Boolean      @default(false) @map("is_news")
+  likeCount    Int          @default(0) @map("like_count")
+  commentCount Int          @default(0) @map("comment_count")
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  author   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comments Comment[]
+  likes    Like[]
+
+  @@map("posts")
+}
+
+model Comment {
+  id       String @id @default(uuid())
+  postId   String @map("post_id")
+  userId   String @map("user_id")
+  content  String
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  post   Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("comments")
+}
+
+model Like {
+  id        String   @id @default(uuid())
+  postId    String   @map("post_id")
+  userId    String   @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@map("likes")
+}
+
+model News {
+  id            String    @id @default(uuid())
+  title         String
+  summary       String?
+  imageUrl      String?   @map("image_url")
+  category      String?
+  sourceName    String?   @map("source_name")
+  sourceUrl     String?   @map("source_url")
+  publishedAt   DateTime  @map("published_at")
+  createdByAdminId String? @map("created_by_admin_id")
+
+  @@map("news")
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String           @map("user_id")
+  type      NotificationType
+  payload   Json?
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+// ---------------- Admin (Faz 6'da kullanılacak) ----------------
+
+model AdminUser {
+  id          String @id @default(uuid())
+  userId      String @unique @map("user_id")
+  permissions Json?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("admin_users")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  adminUserId  String?  @map("admin_user_id")
+  action       String
+  targetType   String?  @map("target_type")
+  targetId     String?  @map("target_id")
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}
+
+model Report {
+  id         String   @id @default(uuid())
+  reporterId String   @map("reporter_id")
+  targetType String   @map("target_type") // 'post' | 'comment'
+  targetId   String   @map("target_id")
+  reason     String
+  status     String   @default("pending") // pending | reviewed | dismissed
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@map("reports")
+}

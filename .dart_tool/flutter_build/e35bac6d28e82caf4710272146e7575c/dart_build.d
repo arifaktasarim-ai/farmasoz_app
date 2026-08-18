@@ -1,0 +1,1 @@
+ C:\\Users\\arif\\Desktop\\farmasoz_app\\.dart_tool\\flutter_build\\e35bac6d28e82caf4710272146e7575c\\dart_build_result.json:  C:\\Users\\arif\\Desktop\\farmasoz_app\\.dart_tool\\package_config.json C:\\Users\\arif\\Desktop\\farmasoz_app\\pubspec.yaml C:\\src\\flutter\\bin\\cache\\dart-sdk\\version c:\\users\\arif\\desktop\\farmasoz_app\\.dart_tool\\package_config.json

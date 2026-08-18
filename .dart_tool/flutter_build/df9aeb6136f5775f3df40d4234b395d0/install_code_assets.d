@@ -1,0 +1,1 @@
+ C:\\Users\\arif\\Desktop\\farmasoz_app\\.dart_tool\\flutter_build\\df9aeb6136f5775f3df40d4234b395d0\\native_assets.json: 
