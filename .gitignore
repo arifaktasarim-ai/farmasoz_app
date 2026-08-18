@@ -1,5 +1,29 @@
+# Node
 node_modules/
 dist/
-.env
 *.log
+.env
+
+# Flutter
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
 .DS_Store
+Thumbs.db
+
+# Android
+android/.gradle/
+
+# iOS
+ios/Pods/
+
+# Uploads (isteğe bağlı)
+uploads/
